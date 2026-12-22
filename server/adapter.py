@@ -36,7 +36,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape, quoteattr
 
-VERSION = "1.4"
+VERSION = "1.5"
 API_KEY = os.environ.get("YT_API_KEY", "")
 PUBLIC_BASE = os.environ.get("VITA_YT_PUBLIC_BASE", "https://ytv.serverlele.de").rstrip("/")
 # Wohin media:content zeigt. Standard: dieser Server. Mit Vita-Plugin: http://127.0.0.1:8090
@@ -299,6 +299,14 @@ def video_entry(v, root=False):
     comments = int(st.get("commentCount") or 0)
     term, label, _ = CAT_BY_ID.get(sn.get("categoryId"), ("People", "Leute & Blogs", "22"))
     play = f"{PLAY_BASE}/videoplayback?v={vid}&itag=18&type=video/mp4"
+    # Seitenverhaeltnis aus dem Embed-Player (part=player + maxHeight, kostet kein Extra-Kontingent).
+    # Das N8 kann Hochkant-Videos nicht anzeigen und filtert sie damit heraus.
+    pl = v.get("player") or {}
+    try:
+        ew, eh = int(pl.get("embedWidth") or 0), int(pl.get("embedHeight") or 0)
+    except (TypeError, ValueError):
+        ew = eh = 0
+    dims = f" width='{ew}' height='{eh}'" if ew and eh else ""
     thumbs = "".join(
         f"<media:thumbnail url={a(f'{PUBLIC_BASE}/vi/{vid}/{f}.jpg')} height='{h}' width='{w}' yt:name='{n}'/>"
         for f, h, w, n in THUMBS)
@@ -336,7 +344,7 @@ def video_entry(v, root=False):
         f"<gd:comments><gd:feedLink rel='http://gdata.youtube.com/schemas/2007#comments' href='{GDATA}/feeds/api/videos/{vid}/comments?v=2' countHint='{comments}'/></gd:comments>"
         "<media:group>"
         f"<media:category label={a(label)} scheme='http://gdata.youtube.com/schemas/2007/categories.cat'>{x(term)}</media:category>"
-        f"<media:content url={a(play)} type='video/mp4' medium='video' isDefault='true' expression='full' duration='{dur}' yt:format='18'/>"
+        f"<media:content url={a(play)} type='video/mp4' medium='video' isDefault='true' expression='full' duration='{dur}' yt:format='18'{dims}/>"
         f"<media:credit role='uploader' scheme='urn:youtube' yt:display={a(ch)}>{x(uid)}</media:credit>"
         f"<media:description type='plain'>{x(desc)}</media:description>"
         "<media:keywords/>"
@@ -416,7 +424,7 @@ def popular(region, cat_id):
     def load():
         items, token = [], None
         while len(items) < FEED_MAX:
-            p = dict(part="snippet,contentDetails,statistics", chart="mostPopular",
+            p = dict(part="snippet,contentDetails,statistics,player", maxHeight=360, chart="mostPopular",
                      regionCode=region, maxResults=50, hl="de")
             if cat_id:
                 p["videoCategoryId"] = cat_id
@@ -455,7 +463,7 @@ def videos_by_ids(ids):
     chunks = [missing[i:i + 50] for i in range(0, len(missing), 50)]
 
     def get(chunk):
-        return api("videos", part="snippet,contentDetails,statistics", id=",".join(chunk), hl="de")
+        return api("videos", part="snippet,contentDetails,statistics,player", maxHeight=360, id=",".join(chunk), hl="de")
     if len(chunks) == 1:
         results = [get(chunks[0])]
     elif chunks:
@@ -649,7 +657,7 @@ def uploads(uid):
         ids = [i["contentDetails"]["videoId"] for i in d.get("items", [])]
         if not ids:
             return []
-        v = api("videos", part="snippet,contentDetails,statistics", id=",".join(ids), hl="de")
+        v = api("videos", part="snippet,contentDetails,statistics,player", maxHeight=360, id=",".join(ids), hl="de")
         return v.get("items", [])
     return cached(("up", uid), FEED_CACHE_S, load)
 
@@ -1625,7 +1633,7 @@ def my_likes(acc):
     def load():
         out, token = [], None
         for _ in range(4):
-            p = dict(part="snippet,contentDetails,statistics", myRating="like", maxResults=50, hl="de")
+            p = dict(part="snippet,contentDetails,statistics,player", maxHeight=360, myRating="like", maxResults=50, hl="de")
             if token:
                 p["pageToken"] = token
             d = api_user(lambda: google_token(acc), "videos", **p)

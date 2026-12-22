@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 EnvironmentFile=/etc/vita-youtube.env
-ExecStart=/usr/bin/python3 /opt/vita-youtube/adapter.py
+ExecStart=/usr/bin/python3 /opt/projects/psvita/vita-youtube/server/adapter.py
 Restart=always
 RestartSec=2
 StateDirectory=vita-youtube

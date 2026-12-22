@@ -3,7 +3,7 @@
 # Kopiert KEINE Secrets (env, DB) – die bleiben in /etc bzw. /var/lib.
 set -eu
 cd "$(dirname "$0")"
-cp /opt/vita-youtube/adapter.py                      server/adapter.py
+cp /opt/projects/psvita/vita-youtube/adapter.py                      server/adapter.py
 cp /etc/systemd/system/vita-youtube.service          server/vita-youtube.service
 cp /usr/local/bin/vita-backup.sh                     server/vita-backup.sh 2>/dev/null || true
 mkdir -p nginx
