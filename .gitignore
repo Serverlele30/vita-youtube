@@ -15,3 +15,5 @@ __pycache__/
 # Logs
 *.log
 vytp_log.txt
+
+*.key

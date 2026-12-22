@@ -36,7 +36,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.sax.saxutils import escape, quoteattr
 
-VERSION = "1.5"
+VERSION = "1.6"
 API_KEY = os.environ.get("YT_API_KEY", "")
 PUBLIC_BASE = os.environ.get("VITA_YT_PUBLIC_BASE", "https://ytv.serverlele.de").rstrip("/")
 # Wohin media:content zeigt. Standard: dieser Server. Mit Vita-Plugin: http://127.0.0.1:8090
@@ -368,7 +368,31 @@ def video_entry(v, root=False):
     )
 
 
+# Livestreams kann die Vita-App nicht abspielen -> fuer die Vita aus allen Listen nehmen.
+# Das N8 (n8live) bekommt sie weiter. Erkennung ueber den User-Agent der Anfrage.
+_req = threading.local()
+
+
+def is_vita_request():
+    ua = getattr(_req, "ua", "") or ""
+    return "PSV" in ua or "VITA" in ua.upper() or "PlayStation" in ua
+
+
+def is_live_item(v):
+    if not isinstance(v, dict):
+        return False
+    sn = v.get("snippet") or {}
+    if sn.get("liveBroadcastContent") in ("live", "upcoming"):
+        return True
+    return (v.get("contentDetails") or {}).get("duration") == "P0D"
+
+
 def feed_xml(feed_id, title, path, query, items, total, render=None, kind="video", extra=""):
+    if kind == "video" and is_vita_request():
+        kept = [v for v in items if not is_live_item(v)]
+        if len(kept) != len(items):
+            total = len(kept) if total == len(items) else max(len(kept), total - (len(items) - len(kept)))
+            items = kept
     start = query_int(query, "start-index", 1, 1, 10000)
     per = query_int(query, "max-results", 25, 1, 50)
     page = items[start - 1:start - 1 + per]
@@ -739,7 +763,7 @@ VIDEO_RE = re.compile(r"^/feeds/api/videos/([A-Za-z0-9_-]{11})$")
 def r_video(h, path, query, body):
     vid = VIDEO_RE.match(path).group(1)
     v = video_by_id(vid)
-    if not v:
+    if not v or (is_vita_request() and is_live_item(v)):
         return 404, "text/plain", b"Video not found", {}
     xml = "<?xml version='1.0' encoding='UTF-8'?>" + video_entry(v, root=True)
     return 200, ATOM, xml.encode(), {"GData-Version": "2.1"}
@@ -2168,6 +2192,12 @@ ROUTES = [  # (Methode, Regex, Funktion) - Reihenfolge zaehlt, erster Treffer ge
     ("GET", re.compile(r"^/feeds/api/"), r_empty_any),      # Unbekanntes: leer statt Fehler
 ]
 
+try:  # N8-Livestreams (HLS-Durchreichung), siehe n8live.py
+    import n8live
+    n8live.install(ROUTES)
+except Exception as _e:
+    print("n8live nicht geladen:", _e, flush=True)
+
 
 # ---------------------------------------------------------------- Server
 class Handler(BaseHTTPRequestHandler):
@@ -2176,6 +2206,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def handle_any(self):
         t0 = time.time()
+        _req.ua = self.headers.get("User-Agent", "")
         n = int(self.headers.get("Content-Length") or 0)
         body = (self.rfile.read(n) if n else b"").decode("utf-8", "replace")
         u = urllib.parse.urlsplit(self.path)
